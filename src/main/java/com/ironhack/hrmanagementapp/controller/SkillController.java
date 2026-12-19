@@ -34,12 +34,12 @@ public class SkillController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public Skill create(@RequestBody Skill skill) {
-        return skillService.create(skill);
+        return skillService.save(skill);
     }
 
-    @PutMapping
-    public Skill updateSkill(@RequestBody Skill skill) {
-        return skillService.save(skill);
+    @PutMapping("/{id}")
+    public Skill updateSkill(@PathVariable Long id, @RequestBody Skill skill) {
+        return skillService.update(id, skill);
     }
 
     @DeleteMapping("/delete/{id}")

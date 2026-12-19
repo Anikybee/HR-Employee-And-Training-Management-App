@@ -83,7 +83,4 @@ public class Training {
 
     public Training(){
     }
-
-    public void add(Object training) {
-    }
 }

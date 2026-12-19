@@ -41,12 +41,12 @@ public class TrainingController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public Training create(@RequestBody Training training){
-        return trainingService.createTraining(training);
+        return trainingService.save(training);
     }
 
     @PutMapping("/{id}")
     public Training updateById(@PathVariable Long id, @RequestBody Training training){
-        return trainingService.updateTrainingById(training);
+        return trainingService.update(id, training);
     }
 
     @PatchMapping("/{trainingId}/add/trainer/{trainerId}")

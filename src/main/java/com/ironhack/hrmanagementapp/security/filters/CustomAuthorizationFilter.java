@@ -1,10 +1,9 @@
 package com.ironhack.hrmanagementapp.security.filters;
 
-import com.auth0.jwt.JWT;
-import com.auth0.jwt.JWTVerifier;
-import com.auth0.jwt.algorithms.Algorithm;
+import com.auth0.jwt.exceptions.JWTVerificationException;
 import com.auth0.jwt.interfaces.DecodedJWT;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ironhack.hrmanagementapp.security.JwtService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -16,83 +15,62 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.HashMap;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 
-import static java.util.Arrays.stream;
 import static org.springframework.http.HttpHeaders.AUTHORIZATION;
-import static org.springframework.http.HttpStatus.FORBIDDEN;
-import static org.springframework.util.MimeTypeUtils.APPLICATION_JSON_VALUE;
+import static org.springframework.http.HttpStatus.UNAUTHORIZED;
+import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 
 /**
- * CustomAuthorizationFilter is an implementation of OncePerRequestFilter to handle
- * authorization of a user to access the API endpoints.
+ * Runs on every request. If there is an "Authorization: Bearer <token>" header,
+ * it verifies the token and tells Spring Security who the user is and which
+ * roles they have. Requests without a token continue as anonymous, and
+ * SecurityConfig decides whether that's allowed for the endpoint.
  */
-@Slf4j // (Simple Logging Facade for Java) offers logging API which is more professional that simply sout
+@Slf4j
 public class CustomAuthorizationFilter extends OncePerRequestFilter {
 
-    /**
-     * The method doFilterInternal will handle the authorization of a user to access the API endpoints.
-     *
-     * @param request     HttpServletRequest
-     * @param response    HttpServletResponse
-     * @param filterChain FilterChain
-     * @throws ServletException if there is a servlet related error
-     * @throws IOException      if there is an Input/Output error
-     */
+    private static final String BEARER_PREFIX = "Bearer ";
+
+    private final JwtService jwtService;
+
+    public CustomAuthorizationFilter(JwtService jwtService) {
+        this.jwtService = jwtService;
+    }
+
     @Override
-    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
-        // If the request is for the API Login endpoint, pass the request to the next filter in the chain
-        if (request.getServletPath().equals("/api/login")) {
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
+            throws ServletException, IOException {
+
+        String authorizationHeader = request.getHeader(AUTHORIZATION);
+        if (request.getServletPath().equals("/api/login")
+                || authorizationHeader == null
+                || !authorizationHeader.startsWith(BEARER_PREFIX)) {
             filterChain.doFilter(request, response);
-        } else {
-            // If the request is not for the API Login endpoint, check if the request has the authorization header
-            String authorizationHeader = request.getHeader(AUTHORIZATION);
-            if (authorizationHeader != null && authorizationHeader.startsWith("Bearer ")) {
-                try {
-                    // If the authorization header is present, get the token
-                    String token = authorizationHeader.substring("Bearer ".length());
-                    Algorithm algorithm = Algorithm.HMAC256("secret".getBytes());
-                    JWTVerifier verifier = JWT.require(algorithm).build();
+            return;
+        }
 
-                    // Verify the token using HMAC256
-                    DecodedJWT decodedJWT = verifier.verify(token);
+        try {
+            String token = authorizationHeader.substring(BEARER_PREFIX.length());
+            DecodedJWT decodedJWT = jwtService.verify(token);
 
-                    // Obtain user's name and roles from token
-                    String username = decodedJWT.getSubject();
-                    String[] roles = decodedJWT.getClaim("roles").asArray(String.class);
-                    Collection<SimpleGrantedAuthority> authorities = new ArrayList<>();
-                    stream(roles).forEach(role -> {
-                        authorities.add(new SimpleGrantedAuthority(role));
-                    });
+            String username = decodedJWT.getSubject();
+            String[] roles = decodedJWT.getClaim("roles").asArray(String.class);
+            List<SimpleGrantedAuthority> authorities = Arrays.stream(roles)
+                    .map(SimpleGrantedAuthority::new)
+                    .toList();
 
-                    // Create a new authentication token with the user's details and authorities and set it in the Security Context
-                    UsernamePasswordAuthenticationToken authenticationToken =
-                            new UsernamePasswordAuthenticationToken(username, null, authorities);
-                    SecurityContextHolder.getContext().setAuthentication(authenticationToken);
-
-                    // Pass the request to the next filter in the chain
-                    filterChain.doFilter(request, response);
-
-                } catch (Exception exception) {
-                    log.error("Error logging in: {}", exception.getMessage());
-
-                    // If an error occurs during the authorization process, set the error message in the response header and return a Forbidden error status
-                    response.setHeader("error", exception.getMessage());
-                    response.setStatus(FORBIDDEN.value());
-                    Map<String, String> error = new HashMap<>();
-                    error.put("error_message", exception.getMessage());
-                    response.setContentType(APPLICATION_JSON_VALUE);
-                    new ObjectMapper().writeValue(response.getOutputStream(), error);
-                }
-
-            } else {
-                // If the header does not contain "Bearer" or the header is null, then continue with the filter chain.
-                // for example for public endpoints, initial requests...
-                filterChain.doFilter(request, response);
-            }
+            var authentication = new UsernamePasswordAuthenticationToken(username, null, authorities);
+            SecurityContextHolder.getContext().setAuthentication(authentication);
+            filterChain.doFilter(request, response);
+        } catch (JWTVerificationException exception) {
+            // Bad or expired token: 401 Unauthorized ("log in again")
+            log.warn("Invalid JWT: {}", exception.getMessage());
+            response.setStatus(UNAUTHORIZED.value());
+            response.setContentType(APPLICATION_JSON_VALUE);
+            new ObjectMapper().writeValue(response.getOutputStream(), Map.of("error_message", "Invalid or expired token"));
         }
     }
 }
