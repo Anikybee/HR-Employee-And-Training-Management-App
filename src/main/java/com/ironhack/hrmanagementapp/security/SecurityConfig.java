@@ -12,7 +12,9 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 import static org.springframework.http.HttpMethod.GET;
@@ -33,6 +35,9 @@ public class SecurityConfig {
 
     // Autowired instance of the AuthenticationManagerBuilder (provided by Spring Security)
     private final AuthenticationManagerBuilder authManagerBuilder;
+
+    // Creates and verifies JWT tokens (secret comes from configuration)
+    private final JwtService jwtService;
 
 
     /**
@@ -57,7 +62,7 @@ public class SecurityConfig {
     @Bean
     protected SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         // CustomAuthenticationFilter instance created
-        CustomAuthenticationFilter customAuthenticationFilter = new CustomAuthenticationFilter(authManagerBuilder.getOrBuild());
+        CustomAuthenticationFilter customAuthenticationFilter = new CustomAuthenticationFilter(authManagerBuilder.getOrBuild(), jwtService);
 
         // set the URL that the filter should process
         customAuthenticationFilter.setFilterProcessesUrl("/api/login");
@@ -67,10 +72,14 @@ public class SecurityConfig {
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session
                         .sessionCreationPolicy(STATELESS))
+                // No token (or not logged in) on a protected endpoint -> 401 Unauthorized
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
                 .authorizeHttpRequests((requests) -> requests
                         .requestMatchers("/api/login/**").permitAll()// public endpoint, we could add more if we wanted to
-                        .requestMatchers("api/greet").permitAll()
-                        .requestMatchers("api/greet/personal").hasAnyAuthority("ROLE_USER")
+                        .requestMatchers("/api/greet").permitAll()
+                        .requestMatchers("/error").permitAll() // let Spring show error details instead of a second 401
+                        .requestMatchers("/api/greet/personal").hasAnyAuthority("ROLE_USER")
                         .requestMatchers(GET, "/api/users").hasAnyAuthority("ROLE_USER", "ROLE_ADMIN")
                         .requestMatchers(POST, "/api/users").hasAnyAuthority("ROLE_ADMIN")
                         .requestMatchers(POST, "/api/roles").hasAnyAuthority("ROLE_ADMIN")
@@ -81,7 +90,7 @@ public class SecurityConfig {
         http.addFilter(customAuthenticationFilter);
 
         // Add the custom authorization filter before the standard authentication filter.
-        http.addFilterBefore(new CustomAuthorizationFilter(), UsernamePasswordAuthenticationFilter.class);
+        http.addFilterBefore(new CustomAuthorizationFilter(jwtService), UsernamePasswordAuthenticationFilter.class);
 
         // Build the security filter chain to be returned.
         return http.build();

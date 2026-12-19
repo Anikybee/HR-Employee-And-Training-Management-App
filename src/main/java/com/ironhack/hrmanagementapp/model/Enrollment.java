@@ -32,12 +32,6 @@ public class Enrollment {
     @Enumerated(EnumType.STRING)
     private EnrollmentStatus enrollmentStatus;
 
-
-    public Enrollment addEmployee(Employee employee){
-        this.employee.add(employee);
-        return this;
-    }
-
     public Enrollment() {}
 
     public Enrollment(LocalDate enrollmentDate,

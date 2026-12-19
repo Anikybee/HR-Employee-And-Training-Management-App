@@ -3,7 +3,6 @@ package com.ironhack.hrmanagementapp.controller;
 import com.ironhack.hrmanagementapp.model.Employee;
 import com.ironhack.hrmanagementapp.service.EmployeeService;
 import org.springframework.http.HttpStatus;
-import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -54,9 +53,9 @@ public class EmployeeController {
 
 
     //Update an Employee
-    @PutMapping("/{name}")
-    public Employee updateByName(@PathVariable String name, @Validated @RequestBody Employee employee){
-        return employeeService.updateByName(employee);
+    @PutMapping("/{id}")
+    public Employee update(@PathVariable Long id, @RequestBody Employee employee){
+        return employeeService.update(id, employee);
     }
 
     //    add a skill to an employee

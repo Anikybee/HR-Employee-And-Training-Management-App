@@ -3,7 +3,6 @@ package com.ironhack.hrmanagementapp.controller;
 import com.ironhack.hrmanagementapp.model.Trainer;
 import com.ironhack.hrmanagementapp.service.TrainerService;
 import org.springframework.http.HttpStatus;
-import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -37,12 +36,12 @@ public class TrainerController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public Trainer create(@RequestBody Trainer trainer) {
-        return trainerService.createTrainer(trainer);
+        return trainerService.save(trainer);
     }
 
     @PutMapping("/{id}")
-    public Trainer updateById(@PathVariable Long id, @Validated @RequestBody Trainer trainer) {
-        return trainerService.updateTrainerById(trainer);
+    public Trainer updateById(@PathVariable Long id, @RequestBody Trainer trainer) {
+        return trainerService.update(id, trainer);
     }
 
     @DeleteMapping("/delete/{id}")

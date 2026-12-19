@@ -1,15 +1,14 @@
 package com.ironhack.hrmanagementapp.security.filters;
 
-import com.auth0.jwt.JWT;
-import com.auth0.jwt.algorithms.Algorithm;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ironhack.hrmanagementapp.dto.LoginRequest;
+import com.ironhack.hrmanagementapp.security.JwtService;
 import jakarta.servlet.FilterChain;
-import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.AuthenticationServiceException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
@@ -18,94 +17,54 @@ import org.springframework.security.core.userdetails.User;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 import java.io.IOException;
-import java.util.Date;
-import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 
-@Slf4j // (Simple Logging Facade for Java) offers logging API which is more professional that simply sout
+/**
+ * Handles POST /api/login: reads {"username": ..., "password": ...} from the
+ * request body, checks it, and on success returns {"access_token": "..."}.
+ */
+@Slf4j
 public class CustomAuthenticationFilter extends UsernamePasswordAuthenticationFilter {
-    private final AuthenticationManager authenticationManager;
 
-    /**
-     * Constructor for CustomAuthenticationFilter
-     *
-     * @param authenticationManager
-     */
-    public CustomAuthenticationFilter(AuthenticationManager authenticationManager) {
+    private final AuthenticationManager authenticationManager;
+    private final JwtService jwtService;
+    private final ObjectMapper mapper = new ObjectMapper();
+
+    public CustomAuthenticationFilter(AuthenticationManager authenticationManager, JwtService jwtService) {
         this.authenticationManager = authenticationManager;
+        this.jwtService = jwtService;
     }
 
-    /**
-     * Attempts to authenticate the user with given credentials
-     *
-     * @param request  HttpServletRequest
-     * @param response HttpServletResponse
-     * @return Authentication object if successful, otherwise throws an exception
-     * @throws AuthenticationException
-     */
     @Override
     public Authentication attemptAuthentication(HttpServletRequest request, HttpServletResponse response) throws AuthenticationException {
         try {
-            ObjectMapper mapper = new ObjectMapper();
             LoginRequest loginRequest = mapper.readValue(request.getInputStream(), LoginRequest.class);
+            // Only the username is logged. Never log passwords: logs are read by many people and tools.
+            log.info("Login attempt for user: {}", loginRequest.getUsername());
 
-            // Creating an Authentication token with given username and password
             UsernamePasswordAuthenticationToken authenticationToken = new UsernamePasswordAuthenticationToken(
                     loginRequest.getUsername(),
                     loginRequest.getPassword()
             );
-
-            log.info("Username is: {}", loginRequest.getUsername());
-            log.info("Password is: {}", loginRequest.getPassword());
-
-            // Attempting to authenticate the user with the given credentials
             return authenticationManager.authenticate(authenticationToken);
-
         } catch (IOException e) {
-            throw new RuntimeException(e);
+            // A malformed request body is a failed login (401), not a server crash (500)
+            throw new AuthenticationServiceException("Could not read login request", e);
         }
     }
 
-    /**
-     * Method is called if the user is successfully authenticated
-     *
-     * @param request        HttpServletRequest
-     * @param response       HttpServletResponse
-     * @param chain          FilterChain
-     * @param authentication Authentication
-     * @throws IOException if there is an Input/Output error
-     * @throws ServletException if there is a servlet related error
-     */
     @Override
-    protected void successfulAuthentication(HttpServletRequest request, HttpServletResponse response, FilterChain chain, Authentication authentication) throws IOException, ServletException {
-        // Cast the authentication principal to spring security User object
+    protected void successfulAuthentication(HttpServletRequest request, HttpServletResponse response,
+                                            FilterChain chain, Authentication authentication) throws IOException {
         User user = (User) authentication.getPrincipal();
+        List<String> roles = user.getAuthorities().stream().map(GrantedAuthority::getAuthority).toList();
 
-        // Creating an HMAC256 (Hash-based Message Authentication Code using SHA-512 algorithm)
-        // encoded JWT with secret key
-        Algorithm algorithm = Algorithm.HMAC256("secret".getBytes());
+        String accessToken = jwtService.createToken(user.getUsername(), roles, request.getRequestURL().toString());
 
-        // Adding user details and roles to the token
-        String access_token = JWT.create()
-                .withSubject(user.getUsername())
-                // .withExpiresAt(new Date(System.currentTimeMillis() + 10 * 60 * 1000))
-                .withExpiresAt(new Date(System.currentTimeMillis() + 10 * 60 * 1000))
-                .withIssuer(request.getRequestURL().toString())
-                .withClaim("roles", user.getAuthorities().stream().map(GrantedAuthority::getAuthority).collect(Collectors.toList()))
-                .sign(algorithm);
-
-        // Creating a map with the generated token
-        Map<String, String> tokens = new HashMap<>();
-        tokens.put("access_token", access_token);
-
-        // Setting the response type to application/json
         response.setContentType(APPLICATION_JSON_VALUE);
-
-        // Writing the token as response
-        new ObjectMapper().writeValue(response.getOutputStream(), tokens);
+        mapper.writeValue(response.getOutputStream(), Map.of("access_token", accessToken));
     }
-
 }

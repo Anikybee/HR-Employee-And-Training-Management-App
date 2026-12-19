@@ -7,12 +7,16 @@ import com.ironhack.hrmanagementapp.service.RoleService;
 import com.ironhack.hrmanagementapp.service.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
 
 
+// Inserts demo data on startup. Turned off with app.demo-data.enabled=false
+// (the tests do this so each test controls its own data).
 @Component
+@ConditionalOnProperty(name = "app.demo-data.enabled", havingValue = "true")
 @RequiredArgsConstructor
 public class DataLoader implements CommandLineRunner {
 

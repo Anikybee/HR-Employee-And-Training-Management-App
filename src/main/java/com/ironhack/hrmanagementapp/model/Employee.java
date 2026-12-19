@@ -90,9 +90,5 @@ public class Employee {
         this.isEligible = isEligible;
         this.employeeStatus = employeeStatus;
     }
-
-
-    public void add(Object employee) {
-    }
 }
 
